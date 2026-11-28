@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# login-items: list, disable and enable macOS login items.
+#
+# Kinds:
+#   app     "Open at Login" apps (System Settings > General > Login Items).
+#           Disabling removes the item and remembers its path, so enable can restore it.
+#   uagent  Your own LaunchAgents      ~/Library/LaunchAgents   (no sudo)
+#   agent   System-wide LaunchAgents   /Library/LaunchAgents    (no sudo; e.g. a VPN client's menu-bar helper)
+#   daemon  LaunchDaemons              /Library/LaunchDaemons   (needs sudo; e.g. a VPN client's tunnel service)
+#   Agents/daemons: disable = `launchctl disable` (survives reboot) + bootout (stops now);
+#                   enable  = `launchctl enable` + bootstrap (starts now).
+#
+# Usage:
+#   login-items list
+#   login-items disable <name|label>...   (or: disable all)
+#   login-items enable  <name|label>...   (or: enable all)
+#   login-items status  <name|label>
+#
+# Names are matched case-insensitively: app name (Maccy), full label
+# (com.example.helper) or a unique substring. A substring that matches several
+# items (e.g. "example") acts on all of them after you confirm.
+# `all` covers apps and agents only; daemons must be named explicitly.
+
+set -euo pipefail
+
+STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/login-items"
+STATE_FILE="$STATE_DIR/disabled-apps.tsv"   # name<TAB>path<TAB>hidden
+GUI="gui/$(id -u)"
+
+mkdir -p "$STATE_DIR"
+touch "$STATE_FILE"
+
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+lc()  { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# ---------- apps (System Events) ----------
+
+active_apps() {
+  osascript -e 'tell application "System Events" to get the name of every login item' 2>/dev/null \
+    | tr ',' '\n' | sed 's/^ *//;/^$/d'
+}
+disabled_apps() { cut -f1 "$STATE_FILE"; }
+app_is_active() { active_apps | grep -F -x -q "$1"; }
+app_prop() { osascript -e "tell application \"System Events\" to get $2 of login item \"$1\""; }
+forget_app() { awk -F'\t' -v n="$1" '$1 != n' "$STATE_FILE" > "$STATE_FILE.tmp" && mv "$STATE_FILE.tmp" "$STATE_FILE"; }
+
+disable_app() {
+  local name=$1 path hidden
+  app_is_active "$name" || { echo "already disabled: app $name"; return; }
+  path=$(app_prop "$name" path)
+  hidden=$(app_prop "$name" hidden)
+  forget_app "$name"
+  printf '%s\t%s\t%s\n' "$name" "$path" "$hidden" >> "$STATE_FILE"
+  osascript -e "tell application \"System Events\" to delete login item \"$name\"" >/dev/null
+  echo "disabled app:    $name"
+}
+
+enable_app() {
+  local name=$1 path hidden
+  app_is_active "$name" && { echo "already enabled: app $name"; return; }
+  IFS=$'\t' read -r _ path hidden < <(awk -F'\t' -v n="$name" '$1 == n' "$STATE_FILE")
+  [[ -e $path ]] || die "$name: app no longer exists at $path"
+  osascript -e "tell application \"System Events\" to make login item at end with properties {path:\"$path\", hidden:$hidden}" >/dev/null
+  forget_app "$name"
+  echo "enabled app:     $name"
+}
+
+# ---------- launchd jobs ----------
+
+# jobs -> "kind<TAB>label<TAB>plist" for every agent/daemon plist
+jobs() {
+  local kind dir f label
+  for kind in uagent agent daemon; do
+    case $kind in
+      uagent) dir="$HOME/Library/LaunchAgents" ;;
+      agent)  dir="/Library/LaunchAgents" ;;
+      daemon) dir="/Library/LaunchDaemons" ;;
+    esac
+    for f in "$dir"/*.plist; do
+      [[ -e $f ]] || continue
+      label=$(/usr/libexec/PlistBuddy -c 'Print :Label' "$f" 2>/dev/null || basename "$f" .plist)
+      printf '%s\t%s\t%s\n' "$kind" "$label" "$f"
+    done
+  done
+}
+
+domain() { [[ $1 == daemon ]] && echo system || echo "$GUI"; }
+priv()   { if [[ $1 == daemon && $EUID -ne 0 ]]; then shift; sudo "$@"; else shift; "$@"; fi; }
+
+job_disabled() { launchctl print-disabled "$(domain "$1")" 2>/dev/null | grep -Eq "\"$2\" => (true|disabled)"; }
+job_loaded()   { launchctl print "$(domain "$1")/$2" >/dev/null 2>&1; }
+
+disable_job() {
+  local kind=$1 label=$2 d; d=$(domain "$kind")
+  priv "$kind" launchctl disable "$d/$label"
+  if job_loaded "$kind" "$label"; then
+    priv "$kind" launchctl bootout "$d/$label" 2>/dev/null || true
+    # bootout returns before the job exits (launchd allows up to its ExitTimeOut); wait so status is accurate
+    local i; for i in {1..12}; do job_loaded "$kind" "$label" || break; sleep 0.5; done
+  fi
+  printf 'disabled %-7s %s\n' "$kind:" "$label"
+}
+
+enable_job() {
+  local kind=$1 label=$2 plist=$3 d; d=$(domain "$kind")
+  priv "$kind" launchctl enable "$d/$label"
+  if ! job_loaded "$kind" "$label"; then
+    priv "$kind" launchctl bootstrap "$d" "$plist" 2>/dev/null || true
+    sleep 1   # bootstrap returns 0 even when launchd rejects the job a moment later
+  fi
+  if job_loaded "$kind" "$label"; then
+    printf 'enabled  %-7s %s\n' "$kind:" "$label"
+  elif /usr/bin/log show --last 1m --style compact \
+         --predicate "eventMessage CONTAINS \"$label\" AND eventMessage CONTAINS \"BTM policy\"" 2>/dev/null \
+         | grep -q 'BTM policy'; then
+    printf 'enabled  %-7s %s, but macOS blocked it from starting (Background Task Management)\n' "$kind:" "$label" >&2
+    echo "  Turn on its 'Allow in the Background' switch in System Settings > General > Login Items & Extensions, then rerun." >&2
+    open 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension' 2>/dev/null || true
+  else
+    printf 'enabled  %-7s %s, but it did not start (check: log show --last 2m --predicate '\''eventMessage CONTAINS "%s"'\'')\n' "$kind:" "$label" "$label" >&2
+  fi
+}
+
+# ---------- resolution ----------
+
+# all_items -> "kind<TAB>name<TAB>plist-or-empty"
+all_items() {
+  { active_apps; disabled_apps; } | sort -u | awk 'NF { print "app\t" $0 "\t" }'
+  jobs
+}
+
+# resolve <query> -> matching item lines (exact match wins over substrings)
+resolve() {
+  local q kind name extra; q=$(lc "$1")
+  local -a exact=() hits=()
+  while IFS=$'\t' read -r kind name extra; do
+    [[ $(lc "$name") == "$q" ]] && exact+=("$kind"$'\t'"$name"$'\t'"$extra")
+    [[ $(lc "$name") == *"$q"* ]] && hits+=("$kind"$'\t'"$name"$'\t'"$extra")
+  done < <(all_items)
+  if (( ${#exact[@]} )); then printf '%s\n' "${exact[@]}"; return; fi
+  (( ${#hits[@]} )) || die "no login item matches '$1' (try: login-items list)"
+  printf '%s\n' "${hits[@]}"
+}
+
+act() { # act <enable|disable> <kind> <name> <plist>
+  case "$1:$2" in
+    disable:app) disable_app "$3" ;;
+    enable:app)  enable_app "$3" ;;
+    disable:*)   disable_job "$2" "$3" ;;
+    enable:*)    enable_job "$2" "$3" "$4" ;;
+  esac
+}
+
+# ---------- commands ----------
+
+cmd_list() {
+  printf '%-7s %-9s %-8s %s\n' KIND STATE RUNNING NAME
+  local kind name plist state run
+  while IFS= read -r name; do [[ -n $name ]] && printf '%-7s %-9s %-8s %s\n' app enabled - "$name"; done < <(active_apps)
+  while IFS= read -r name; do
+    [[ -n $name ]] && ! app_is_active "$name" && printf '%-7s %-9s %-8s %s\n' app disabled - "$name"
+  done < <(disabled_apps)
+  while IFS=$'\t' read -r kind name plist; do
+    state=enabled; job_disabled "$kind" "$name" && state=disabled
+    run=no;        job_loaded "$kind" "$name" && run=yes
+    printf '%-7s %-9s %-8s %s\n' "$kind" "$state" "$run" "$name"
+  done < <(jobs)
+}
+
+cmd_toggle() {
+  local verb=$1; shift
+  (( $# )) || die "usage: login-items $verb <name|label>... | all"
+  local -a items=()
+  local line q
+  if [[ $1 == all ]]; then
+    while IFS= read -r line; do [[ $line == daemon$'\t'* ]] || items+=("$line"); done < <(all_items)
+  else
+    for q in "$@"; do
+      local -a m=()
+      while IFS= read -r line; do m+=("$line"); done < <(resolve "$q")
+      if (( ${#m[@]} > 1 )); then
+        echo "'$q' matches:"
+        for line in "${m[@]}"; do printf '  %s\n' "${line%$'\t'*}" | tr '\t' ' '; done
+        read -r -p "$verb all ${#m[@]}? [y/N] " ans
+        [[ $ans == [yY]* ]] || { echo "skipped '$q'"; continue; }
+      fi
+      items+=("${m[@]}")
+    done
+  fi
+  (( ${#items[@]} )) || return 0
+  local kind name plist
+  for line in "${items[@]}"; do
+    IFS=$'\t' read -r kind name plist <<<"$line"
+    act "$verb" "$kind" "$name" "$plist"
+  done
+  echo
+  printf '%s\n' "${items[@]}" | status_table
+}
+
+# status_table: reads "kind<TAB>name<TAB>plist" lines on stdin, prints the status table
+status_table() {
+  local kind name plist s r
+  printf '%-7s %-9s %-8s %s\n' KIND STATE RUNNING NAME
+  while IFS=$'\t' read -r kind name plist; do
+    if [[ $kind == app ]]; then
+      app_is_active "$name" && s=enabled || s=disabled
+      r=-
+    else
+      s=enabled; job_disabled "$kind" "$name" && s=disabled
+      r=no;      job_loaded "$kind" "$name" && r=yes
+    fi
+    printf '%-7s %-9s %-8s %s\n' "$kind" "$s" "$r" "$name"
+  done
+}
+
+cmd_status() {
+  (( $# == 1 )) || die "usage: login-items status <name|label>"
+  local matches
+  matches=$(resolve "$1")   # resolve first so a no-match error isn't preceded by the header
+  status_table <<<"$matches"
+}
+
+case "${1:-}" in
+  list|ls)  cmd_list ;;
+  disable)  shift; cmd_toggle disable "$@" ;;
+  enable)   shift; cmd_toggle enable "$@" ;;
+  status)   shift; cmd_status "$@" ;;
+  ""|-h|--help|help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command '$1' (try: login-items help)" ;;
+esac
