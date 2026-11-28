@@ -63,3 +63,7 @@ With Homebrew:
 ```sh
 brew install singh-lokendra/tap/login-items
 ```
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).
