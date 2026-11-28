@@ -1,0 +1,21 @@
+README.md
+  s_e4c6652cf38504::t_156d5d9a0b26da 11,60-65
+bin/login-items
+  s_e4c6652cf38504::t_49c37fea928feb 18,27-28,231-232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f0ac0e69ef883b64ad586d49a7d2ee64467fde2",
+  "prompts": {},
+  "sessions": {
+    "s_e4c6652cf38504": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aec4b390-b3ed-4d44-8322-91f57cf3fb0f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lokendra Singh <lokendra.singh@1mg.com>"
+    }
+  }
+}
