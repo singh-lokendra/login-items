@@ -1,0 +1,21 @@
+LICENSE
+  s_e4c6652cf38504::t_c013690b1e7834 1-674
+README.md
+  s_e4c6652cf38504::t_b90c76fe02cb7a 66-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0612a806c0596dc2a51237aae3cf72aa89d3fcd0",
+  "prompts": {},
+  "sessions": {
+    "s_e4c6652cf38504": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aec4b390-b3ed-4d44-8322-91f57cf3fb0f",
+        "model": "unknown"
+      },
+      "human_author": "Lokendra Singh <lokendra.singh@1mg.com>"
+    }
+  }
+}
