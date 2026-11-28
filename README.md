@@ -8,6 +8,7 @@ login-items list                         # every item, with its state and whethe
 login-items status  <name|label>         # same table, for the items matching <name|label>
 login-items disable <name|label>... | all
 login-items enable  <name|label>... | all
+login-items --version
 ```
 
 ```
@@ -56,3 +57,9 @@ disabled flag.
 Put `bin/` on your `PATH`, or copy `bin/login-items` into a directory already on it. It needs only
 the tools that ship with macOS (`bash`, `launchctl`, `osascript`, `PlistBuddy`). The first `list`
 of apps may ask you to allow your terminal to control System Events.
+
+With Homebrew:
+
+```sh
+brew install singh-lokendra/tap/login-items
+```

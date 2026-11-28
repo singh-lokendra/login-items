@@ -15,6 +15,7 @@
 #   login-items disable <name|label>...   (or: disable all)
 #   login-items enable  <name|label>...   (or: enable all)
 #   login-items status  <name|label>
+#   login-items --version
 #
 # Names are matched case-insensitively: app name (Maccy), full label
 # (com.example.helper) or a unique substring. A substring that matches several
@@ -22,6 +23,8 @@
 # `all` covers apps and agents only; daemons must be named explicitly.
 
 set -euo pipefail
+
+VERSION=0.1.0
 
 STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/login-items"
 STATE_FILE="$STATE_DIR/disabled-apps.tsv"   # name<TAB>path<TAB>hidden
@@ -225,6 +228,7 @@ case "${1:-}" in
   disable)  shift; cmd_toggle disable "$@" ;;
   enable)   shift; cmd_toggle enable "$@" ;;
   status)   shift; cmd_status "$@" ;;
-  ""|-h|--help|help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -v|--version|version) echo "login-items $VERSION" ;;
+  ""|-h|--help|help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command '$1' (try: login-items help)" ;;
 esac
