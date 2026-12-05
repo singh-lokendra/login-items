@@ -24,7 +24,7 @@
 
 set -euo pipefail
 
-VERSION=0.1.0
+VERSION=0.2.0
 
 STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/login-items"
 STATE_FILE="$STATE_DIR/disabled-apps.tsv"   # name<TAB>path<TAB>hidden
