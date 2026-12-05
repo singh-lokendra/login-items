@@ -185,13 +185,46 @@ cmd_toggle() {
     done
   fi
   (( ${#items[@]} )) || return 0
-  local kind name plist
-  for line in "${items[@]}"; do
+  # Order matters: an agent may depend on a daemon (e.g. reach it over a Mach service).
+  # Started before the daemon, it finds nothing to talk to and may fall back to a
+  # degraded state. So enable daemons -> agents -> apps (waiting for daemons to come
+  # up), and disable in the reverse order.
+  local -a sorted=()
+  while IFS= read -r line; do sorted+=("$line"); done < <(
+    for line in "${items[@]}"; do printf '%s\t%s\n' "$(kind_rank "$verb" "${line%%$'\t'*}")" "$line"; done \
+      | sort -s -t$'\t' -k1,1n | cut -f2-)
+  local kind name plist waited=0
+  for line in "${sorted[@]}"; do
     IFS=$'\t' read -r kind name plist <<<"$line"
+    if [[ $verb == enable && $kind != daemon && $waited == 0 ]]; then
+      wait_daemons "${sorted[@]}"; waited=1
+    fi
     act "$verb" "$kind" "$name" "$plist"
   done
   echo
   printf '%s\n' "${items[@]}" | status_table
+}
+
+# kind_rank <verb> <kind> -> sort key; enable starts daemons first, disable stops them last
+kind_rank() {
+  local r
+  case $2 in daemon) r=0 ;; agent) r=1 ;; uagent) r=2 ;; *) r=3 ;; esac
+  [[ $1 == disable ]] && r=$(( 3 - r ))
+  echo "$r"
+}
+
+# wait_daemons <item lines...>: wait (up to ~10s) until every daemon among them is running
+wait_daemons() {
+  local line kind name _ i
+  for line in "$@"; do
+    IFS=$'\t' read -r kind name _ <<<"$line"
+    [[ $kind == daemon ]] || continue
+    job_loaded daemon "$name" || continue   # failed to load; enable_job already reported it
+    for i in {1..20}; do
+      launchctl print "system/$name" 2>/dev/null | grep -q 'state = running' && break
+      sleep 0.5
+    done
+  done
 }
 
 # status_table: reads "kind<TAB>name<TAB>plist" lines on stdin, prints the status table
