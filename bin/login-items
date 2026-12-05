@@ -19,7 +19,7 @@
 #
 # Names are matched case-insensitively: app name (Maccy), full label
 # (com.example.helper) or a unique substring. A substring that matches several
-# items (e.g. "example") acts on all of them after you confirm.
+# items (e.g. "example") acts on all of them.
 # `all` covers apps and agents only; daemons must be named explicitly.
 
 set -euo pipefail
@@ -181,12 +181,6 @@ cmd_toggle() {
     for q in "$@"; do
       local -a m=()
       while IFS= read -r line; do m+=("$line"); done < <(resolve "$q")
-      if (( ${#m[@]} > 1 )); then
-        echo "'$q' matches:"
-        for line in "${m[@]}"; do printf '  %s\n' "${line%$'\t'*}" | tr '\t' ' '; done
-        read -r -p "$verb all ${#m[@]}? [y/N] " ans
-        [[ $ans == [yY]* ]] || { echo "skipped '$q'"; continue; }
-      fi
       items+=("${m[@]}")
     done
   fi

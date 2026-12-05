@@ -35,8 +35,8 @@ away. `all` covers apps and agents only. You have to name daemons explicitly.
 ## Matching names
 
 Names are matched case-insensitively against the app name (`Maccy`) or the launchd label
-(`com.example.helper`). An exact match wins. Otherwise a substring that matches several items lists
-them and asks before acting on all of them.
+(`com.example.helper`). An exact match wins. Otherwise a substring that matches several items acts on
+all of them.
 
 ## Background Task Management
 
