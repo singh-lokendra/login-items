@@ -5,8 +5,8 @@
 #   app     "Open at Login" apps (System Settings > General > Login Items).
 #           Disabling removes the item and remembers its path, so enable can restore it.
 #   uagent  Your own LaunchAgents      ~/Library/LaunchAgents   (no sudo)
-#   agent   System-wide LaunchAgents   /Library/LaunchAgents    (no sudo; e.g. a VPN client's menu-bar helper)
-#   daemon  LaunchDaemons              /Library/LaunchDaemons   (needs sudo; e.g. a VPN client's tunnel service)
+#   agent   System-wide LaunchAgents   /Library/LaunchAgents    (no sudo; e.g. an app's menu-bar helper)
+#   daemon  LaunchDaemons              /Library/LaunchDaemons   (needs sudo; e.g. an app's background service)
 #   Agents/daemons: disable = `launchctl disable` (survives reboot) + bootout (stops now);
 #                   enable  = `launchctl enable` + bootstrap (starts now).
 #
