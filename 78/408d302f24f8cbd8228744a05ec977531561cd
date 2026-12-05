@@ -1,0 +1,20 @@
+bin/login-items
+  s_8d8d792b9926e6::t_77a8b0ad4c7c6f 188-197,199-201,208-228
+  s_8d8d792b9926e6::t_c3fbabbed24600 229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "78408d302f24f8cbd8228744a05ec977531561cd",
+  "prompts": {},
+  "sessions": {
+    "s_8d8d792b9926e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5b028863-34e3-4595-9188-5de88ec1ce24",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lokendra Singh <lokendras1998@gmail.com>"
+    }
+  }
+}
